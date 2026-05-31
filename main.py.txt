@@ -1,0 +1,126 @@
+import sqlite3
+from datetime import datetime
+
+# 连接数据库（不存在则自动创建）
+conn = sqlite3.connect('time_management.db')
+cursor = conn.cursor()
+
+# 创建任务表（不存在则创建）
+cursor.execute('''
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    due_time TEXT,
+    priority INTEGER CHECK(priority IN (1,2,3)), -- 1高 2中 3低
+    is_completed INTEGER DEFAULT 0 -- 0未完成 1已完成
+)
+''')
+conn.commit()
+
+def add_task():
+    print("\n=== 添加新任务 ===")
+    name = input("请输入任务名称：").strip()
+    if not name:
+        print("任务名称不能为空！")
+        return
+    
+    due_time = input("请输入截止时间（格式：YYYY-MM-DD HH:MM，可不填）：").strip()
+    if due_time:
+        try:
+            # 验证时间格式
+            datetime.strptime(due_time, "%Y-%m-%d %H:%M")
+        except ValueError:
+            print("时间格式错误，将不保存截止时间")
+            due_time = None
+    
+    priority = input("请输入优先级（1高/2中/3低，默认2）：").strip()
+    priority = int(priority) if priority in ['1','2','3'] else 2
+
+    cursor.execute('''
+    INSERT INTO tasks (name, due_time, priority)
+    VALUES (?, ?, ?)
+    ''', (name, due_time, priority))
+    conn.commit()
+    print("✅ 任务添加成功！")
+
+def show_tasks(show_all=True):
+    print("\n=== 任务列表 ===")
+    if show_all:
+        cursor.execute('SELECT * FROM tasks ORDER BY priority, due_time')
+    else:
+        cursor.execute('SELECT * FROM tasks WHERE is_completed=0 ORDER BY priority, due_time')
+    
+    tasks = cursor.fetchall()
+    if not tasks:
+        print("暂无任务")
+        return
+    
+    print(f"{'ID':<4}{'任务名':<20}{'截止时间':<17}{'优先级':<6}{'状态':<6}")
+    print("-" * 60)
+    for task in tasks:
+        id, name, due, priority, done = task
+        due_str = due if due else "无"
+        priority_str = {1:"高",2:"中",3:"低"}[priority]
+        status_str = "✅已完成" if done else "🔄未完成"
+        print(f"{id:<4}{name:<20}{due_str:<17}{priority_str:<6}{status_str:<6}")
+
+def mark_completed():
+    print("\n=== 标记任务完成 ===")
+    show_tasks(show_all=False)
+    task_id = input("请输入要标记完成的任务ID：").strip()
+    if not task_id.isdigit():
+        print("ID格式错误！")
+        return
+    
+    cursor.execute('UPDATE tasks SET is_completed=1 WHERE id=?', (task_id,))
+    conn.commit()
+    if cursor.rowcount > 0:
+        print("✅ 标记成功！")
+    else:
+        print("未找到该任务ID！")
+
+def delete_task():
+    print("\n=== 删除任务 ===")
+    show_tasks()
+    task_id = input("请输入要删除的任务ID：").strip()
+    if not task_id.isdigit():
+        print("ID格式错误！")
+        return
+    
+    cursor.execute('DELETE FROM tasks WHERE id=?', (task_id,))
+    conn.commit()
+    if cursor.rowcount > 0:
+        print("✅ 删除成功！")
+    else:
+        print("未找到该任务ID！")
+
+def main():
+    while True:
+        print("\n===== 时间管理系统 =====")
+        print("1. 添加任务")
+        print("2. 查看所有任务")
+        print("3. 查看未完成任务")
+        print("4. 标记任务完成")
+        print("5. 删除任务")
+        print("0. 退出系统")
+        choice = input("请输入你的选择：").strip()
+
+        if choice == '1':
+            add_task()
+        elif choice == '2':
+            show_tasks()
+        elif choice == '3':
+            show_tasks(show_all=False)
+        elif choice == '4':
+            mark_completed()
+        elif choice == '5':
+            delete_task()
+        elif choice == '0':
+            print("退出系统，数据已保存！")
+            conn.close()
+            break
+        else:
+            print("无效选项，请重新输入！")
+
+if __name__ == "__main__":
+    main()
