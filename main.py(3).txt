@@ -1,0 +1,253 @@
+import sqlite3
+
+# 初始化数据库，新增 duration(任务时长/分钟) 字段
+def initDB():
+    conn = sqlite3.connect('time_management.db')
+    cur = conn.cursor()
+    cur.execute('''
+    CREATE TABLE IF NOT EXISTS tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        due_time TEXT,
+        priority INTEGER,
+        is_completed INTEGER DEFAULT 0,
+        is_parallel INTEGER DEFAULT 0,
+        duration INTEGER DEFAULT 0
+    )
+    ''')
+    conn.commit()
+    conn.close()
+
+# 添加任务
+def add_task():
+    print("\n----- 添加新任务 -----")
+    name = input("请输入任务名称：").strip()
+    if not name:
+        print("任务名称不能为空！")
+        return
+
+    due_time = input("请输入截止时间(格式 YYYY-MM-DD HH:MM，可不填)：").strip()
+    priority = input("请输入优先级(1-高 2-中 3-低，默认2)：").strip()
+    priority = int(priority) if priority in ("1", "2", "3") else 2
+
+    parallel = input("该任务能否和其他任务同时进行？(y/n，默认n)：").strip().lower()
+    is_parallel = 1 if parallel == "y" else 0
+
+    # 录入任务耗时
+    try:
+        duration = int(input("请输入该任务耗时(单位：分钟，无则填0)：").strip())
+    except ValueError:
+        duration = 0
+
+    conn = sqlite3.connect('time_management.db')
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO tasks (name, due_time, priority, is_parallel, duration) VALUES (?, ?, ?, ?, ?)",
+        (name, due_time if due_time else None, priority, is_parallel, duration)
+    )
+    conn.commit()
+    conn.close()
+    print("✅ 任务添加成功！")
+
+# 查看所有任务
+def show_all_task():
+    print("\n----- 全部任务 -----")
+    conn = sqlite3.connect('time_management.db')
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM tasks ORDER BY priority, due_time")
+    tasks = cur.fetchall()
+    conn.close()
+
+    if not tasks:
+        print("暂无任务")
+        return
+
+    for t in tasks:
+        status = "已完成" if t[4] == 1 else "未完成"
+        p_text = {1:"高", 2:"中", 3:"低"}.get(t[3], "中")
+        para_text = "可并行" if t[5] == 1 else "不可并行"
+        time = t[2] if t[2] else "无"
+        dur = f"{t[6]}分钟" if t[6] > 0 else "无时长"
+        print(f"ID:{t[0]} | 任务:{t[1]} | 时间:{time} | 优先级:{p_text} | 状态:{status} | {para_text} | 耗时:{dur}")
+
+# 查看未完成任务
+def show_unfinished_task():
+    print("\n----- 未完成任务 -----")
+    conn = sqlite3.connect('time_management.db')
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM tasks WHERE is_completed=0 ORDER BY priority, due_time")
+    tasks = cur.fetchall()
+    conn.close()
+
+    if not tasks:
+        print("暂无未完成任务")
+        return
+
+    for t in tasks:
+        p_text = {1:"高", 2:"中", 3:"低"}.get(t[3], "中")
+        para_text = "可并行" if t[5] == 1 else "不可并行"
+        time = t[2] if t[2] else "无"
+        dur = f"{t[6]}分钟" if t[6] > 0 else "无时长"
+        print(f"ID:{t[0]} | 任务:{t[1]} | 时间:{time} | 优先级:{p_text} | {para_text} | 耗时:{dur}")
+
+# 标记任务完成
+def finish_task():
+    print("\n----- 标记任务完成 -----")
+    try:
+        tid = int(input("请输入任务ID："))
+    except ValueError:
+        print("ID必须为数字！")
+        return
+
+    conn = sqlite3.connect('time_management.db')
+    cur = conn.cursor()
+    cur.execute("UPDATE tasks SET is_completed=1 WHERE id=?", (tid,))
+    conn.commit()
+    conn.close()
+
+    if cur.rowcount > 0:
+        print("✅ 已标记为完成")
+    else:
+        print("❌ 未找到该任务")
+
+# 删除任务
+def del_task():
+    print("\n----- 删除任务 -----")
+    try:
+        tid = int(input("请输入任务ID："))
+    except ValueError:
+        print("ID必须为数字！")
+        return
+
+    conn = sqlite3.connect('time_management.db')
+    cur = conn.cursor()
+    cur.execute("DELETE FROM tasks WHERE id=?", (tid,))
+    conn.commit()
+    conn.close()
+
+    if cur.rowcount > 0:
+        print("✅ 任务已删除")
+    else:
+        print("❌ 未找到该任务")
+
+# 时间错位规划（并行任务）
+def time_planning():
+    print("\n===== 时间错位规划（并行任务） =====")
+    conn = sqlite3.connect('time_management.db')
+    cur = conn.cursor()
+
+    cur.execute("SELECT id, name FROM tasks WHERE is_completed=0 AND is_parallel=1")
+    main_tasks = cur.fetchall()
+
+    if not main_tasks:
+        print("当前没有可并行的任务，无法规划")
+        conn.close()
+        return
+
+    print("【可作为主任务（可同时做其他事）】")
+    for item in main_tasks:
+        print(f"ID:{item[0]}  任务:{item[1]}")
+
+    try:
+        select_id = int(input("\n请选择主任务ID："))
+    except ValueError:
+        print("输入格式错误！")
+        conn.close()
+        return
+
+    cur.execute(
+        "SELECT name FROM tasks WHERE is_completed=0 AND is_parallel=0 AND id != ?",
+        (select_id,)
+    )
+    side_tasks = cur.fetchall()
+    conn.close()
+
+    if not side_tasks:
+        print("暂无可以穿插执行的任务")
+        return
+
+    print("\n💡 时间优化建议：")
+    print("在进行上述主任务的同时，可以穿插完成以下任务，节省时间：")
+    for s in side_tasks:
+        print(f"· {s[0]}")
+
+# 新增：时间计算、剩余时间、休息时间分配
+def calc_time():
+    print("\n===== 任务时间统计与规划 =====")
+    conn = sqlite3.connect('time_management.db')
+    cur = conn.cursor()
+    # 查询所有未完成任务及时长
+    cur.execute("SELECT duration FROM tasks WHERE is_completed=0")
+    tasks_dur = cur.fetchall()
+    conn.close()
+
+    if not tasks_dur:
+        print("暂无未完成任务，无需计算")
+        return
+
+    # 计算总任务耗时
+    total_task_time = sum(t[0] for t in tasks_dur)
+    task_count = len(tasks_dur)
+
+    # 输入个人可用总时间
+    try:
+        total_free_time = int(input("请输入今日可用总时长(分钟)："))
+    except ValueError:
+        print("请输入有效数字！")
+        return
+
+    remain_time = total_free_time - total_task_time
+    print(f"\n📊 统计结果：")
+    print(f"全部未完成任务总耗时：{total_task_time} 分钟")
+    print(f"个人可用总时长：{total_free_time} 分钟")
+    print(f"剩余可支配时间：{remain_time} 分钟")
+
+    if remain_time < 0:
+        print("❌ 时间不足，无法完成所有任务，请删减任务或增加可用时间")
+    else:
+        if task_count <= 1:
+            print("✅ 时间充足，任务数量少于2个，无需分配间隔休息")
+        else:
+            # 任务间隔数 = 任务数 - 1
+            interval_num = task_count - 1
+            rest_per_interval = remain_time // interval_num
+            print(f"✅ 时间充足！共 {interval_num} 个任务间隔")
+            print(f"可在每个任务之间分配休息时间：{rest_per_interval} 分钟")
+
+# 主菜单
+def main():
+    initDB()
+    while True:
+        print("\n======== 时间管理系统 ========")
+        print("1. 添加任务")
+        print("2. 查看所有任务")
+        print("3. 查看未完成任务")
+        print("4. 标记任务完成")
+        print("5. 删除任务")
+        print("6. 时间错位规划")
+        print("7. 任务时间计算与休息分配")
+        print("0. 退出系统")
+        opt = input("请输入功能编号：")
+
+        if opt == "1":
+            add_task()
+        elif opt == "2":
+            show_all_task()
+        elif opt == "3":
+            show_unfinished_task()
+        elif opt == "4":
+            finish_task()
+        elif opt == "5":
+            del_task()
+        elif opt == "6":
+            time_planning()
+        elif opt == "7":
+            calc_time()
+        elif opt == "0":
+            print("程序已退出")
+            break
+        else:
+            print("输入无效，请重新选择")
+
+if __name__ == "__main__":
+    main()
